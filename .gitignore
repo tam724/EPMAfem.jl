@@ -7,3 +7,4 @@ figures_old/
 .vscode/
 old_stuff/
 scripts_new/results/*
+results*
