@@ -71,14 +71,14 @@ function w_integrate_halfcircle_out(w_object, ::EPMAfem.Dimensions.X)
 end
 
 """
-    computes ∫_{nΩ<0} 2/abs(z(Ω)) * m1(Ω) * m2(Ω) dΩ
+    computes ∫_{nΩ>0} 2/abs(z(Ω)) * m1(Ω) * m2(Ω) dΩ
     This is Jonas L matrix
 """
 function get_boundary_coefficient_symbolic_jonas(m1::CircularHarmonic, m2::CircularHarmonic, dim::EPMAfem.Dimensions.Z)
     return w_integrate_halfcircle_out((2/(W"Cos"(W"t")))*w_object(m1)*w_object(m2), dim)
 end
 """
-    computes ∫_{nΩ<0} 2/abs(x(Ω)) * m1(Ω) * m2(Ω) dΩ
+    computes ∫_{nΩ>0} 2/abs(x(Ω)) * m1(Ω) * m2(Ω) dΩ
     This is Jonas L matrix
 """
 function get_boundary_coefficient_symbolic_jonas(m1::CircularHarmonic, m2::CircularHarmonic, dim::EPMAfem.Dimensions.X)
@@ -121,6 +121,19 @@ end
 function w_integrate_sphere(w_object)
     W"Integrate"(W"Simplify"(w_object*W"Sin"(W"t")), (W"t", 0, W"Pi"), (W"p", 0, 2W"Pi"))
 end
+
+function get_transport_coefficient_symbolic(m1::SphericalHarmonic, m2::SphericalHarmonic, ::EPMAfem.Dimensions.Z)
+    w_integrate_sphere(w_object(m1)*w_object(m2)*W"Cos"(W"t"))
+end
+
+function get_transport_coefficient_symbolic(m1::SphericalHarmonic, m2::SphericalHarmonic, ::EPMAfem.Dimensions.X)
+    w_integrate_sphere(w_object(m1)*w_object(m2)*W"Sin"(W"t")*W"Cos"(W"p"))
+end
+
+function get_transport_coefficient_symbolic(m1::SphericalHarmonic, m2::SphericalHarmonic, ::EPMAfem.Dimensions.Y)
+    w_integrate_sphere(w_object(m1)*w_object(m2)*W"Sin"(W"t")*W"Sin"(W"p"))
+end
+
 
 function get_boundary_coefficient_symbolic(m1::SphericalHarmonic, m2::SphericalHarmonic, ::EPMAfem.Dimensions.Z)
     w_integrate_sphere(w_object(m1)*w_object(m2)*W"Abs"(W"Cos"(W"t")))
