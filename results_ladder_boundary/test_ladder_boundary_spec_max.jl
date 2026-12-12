@@ -3,11 +3,11 @@ include(joinpath(@__DIR__, "../scripts/grid_gen.jl"))
 
 # # # compute a single solution for visualization (gaussian testcase)
 
-grid_gen_2D((-1.5, 1.5, -1.5, 1.5); min_res=0.5, max_res=0.05, filepath=joinpath(@__DIR__, "mesh_spec_0.msh"))
-grid_gen_2D((-1.5, 1.5, -1.5, 1.5); min_res=0.4, max_res=0.04, filepath=joinpath(@__DIR__, "mesh_spec_1.msh"))
-grid_gen_2D((-1.5, 1.5, -1.5, 1.5); min_res=0.3, max_res=0.03, filepath=joinpath(@__DIR__, "mesh_spec_2.msh"))
-grid_gen_2D((-1.5, 1.5, -1.5, 1.5); min_res=0.2, max_res=0.02, filepath=joinpath(@__DIR__, "mesh_spec_3.msh"))
-grid_gen_2D((-1.5, 1.5, -1.5, 1.5); min_res=0.1, max_res=0.01, filepath=joinpath(@__DIR__, "mesh_spec_4.msh"))
+# grid_gen_2D((-1.5, 1.5, -1.5, 1.5); min_res=0.5, max_res=0.05, filepath=joinpath(@__DIR__, "mesh_spec_0.msh"))
+# grid_gen_2D((-1.5, 1.5, -1.5, 1.5); min_res=0.4, max_res=0.04, filepath=joinpath(@__DIR__, "mesh_spec_1.msh"))
+# grid_gen_2D((-1.5, 1.5, -1.5, 1.5); min_res=0.3, max_res=0.03, filepath=joinpath(@__DIR__, "mesh_spec_2.msh"))
+# grid_gen_2D((-1.5, 1.5, -1.5, 1.5); min_res=0.2, max_res=0.02, filepath=joinpath(@__DIR__, "mesh_spec_3.msh"))
+# grid_gen_2D((-1.5, 1.5, -1.5, 1.5); min_res=0.1, max_res=0.01, filepath=joinpath(@__DIR__, "mesh_spec_4.msh"))
 # grid_gen_2D((-1.5, 1.5, -1.5, 1.5), min_res=1, max_res=1, filepath="/tmp/tmp_msh.msh")
 
 # model = CartesianDiscreteModel((-1.5, 1.5, -1.5, 1.5), (80, 80); isperiodic=(true, true))
