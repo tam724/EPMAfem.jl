@@ -12,6 +12,8 @@ include(joinpath(@__DIR__, "../scripts/grid_gen.jl"))
 
 results = Dict()
 bcs = [Inflow(:left, x -> 0.0), Inflow(:right, x -> 0.0), Inflow(:bottom, x -> 0.0), Inflow(:top, x -> 0.0)]
+rhs_angle = π/4
+rhs_pos = (z=-1/sqrt(2), x=3/2 - 1/sqrt(2))
 for hierarchy_variant in [:H1_L2, :L2_H1, :L2_Hdiv_H1_H1]
     for N in [11, 21, 31, 41, 51]
         for msh_id in [0, 1, 2, 3, 4]
@@ -34,8 +36,6 @@ for hierarchy_variant in [:H1_L2, :L2_H1, :L2_Hdiv_H1_H1]
                     b = zeros(n_variables(spaces))
                     for i in 0:PN(spaces)
                         # Mi = assemble_mass_matrix_part(spaces[i], gridap_args)
-                        rhs_angle = π/4
-                        rhs_pos = (z=-1/sqrt(2), x=3/2 - 1/sqrt(2))
                         if i == 0
                             vali = CircularHarmonic(0, 0)(VectorValue(cos(rhs_angle), sin(rhs_angle)))
                             bi = assemble_vector(v -> ∫(gaussian(μ=rhs_pos) * v * vali)dx, spaces[i].V)
@@ -86,13 +86,29 @@ function ray_int(pos, init_pos, init_angle; σ=0.1, A = 1/(2π*σ^2))
     A * σ * sqrt(π/2) * exp(-h^2/(2σ^2)) * (1 + erf(a/(sqrt(2)*σ)))
 end
 
-# u = results[(:L2_Hdiv_H1_H1, 51, 1, 299)]
-# model = DiscreteModelFromFile(joinpath(@__DIR__, "msh_$(1).msh"))
-# spaces, gridap_args = gridap_setup(model, hierarchy_variant, bcs, N, 0)
+results = deserialize(joinpath(@__DIR__, "results.jls"))
+hierarchy_variant = :H1_L2
+NN = 41
+for msh_id in [0, 1, 2, 3, 4]
+    u = results[(hierarchy_variant, NN, msh_id, 299)]
+    model = DiscreteModelFromFile(joinpath(@__DIR__, "msh_$(msh_id).msh"))
+    spaces, gridap_args = gridap_setup(model, hierarchy_variant, bcs, NN, 0)
 
-# f = interpolable_deg(spaces, 0, u)
-# heatmap(-1.5:0.01:1.5, -1.5:0.01:1.5, (x, y) -> sqrt(2π)*f(VectorValue(x, y))[1], aspect_ratio=:equal, cmap=:jet)
+    f = interpolable_deg(spaces, 0, u).interp.uh
+    dx = gridap_args[2]
+    f_exact(x) = ray_int((z=x[1], x=x[2]), rhs_pos, rhs_angle)
+    L2_error = sqrt(sum(∫((f_exact - f)*(f_exact - f))dx))
+    rel_L2_error = L2_error / sqrt(sum(∫(x -> f_exact(x)*f_exact(x))dx))
+    @show L2_error, rel_L2_error
+end
 
-# heatmap(-1.5:0.01:1.5, -1.5:0.01:1.5, (x, y) -> sqrt(2π)*ray_int((z=x, x=y), rhs_pos, rhs_angle, 0.1), aspect_ratio=:equal, cmap=:jet)
+msh_id = 4
+u = results[(hierarchy_variant, NN, msh_id, 299)]
+model = DiscreteModelFromFile(joinpath(@__DIR__, "msh_$(msh_id).msh"))
+spaces, gridap_args = gridap_setup(model, hierarchy_variant, bcs, NN, 0)
+f = interpolable_deg(spaces, 0, u)
+heatmap(-1.5:0.01:1.5, -1.5:0.01:1.5, (x, y) -> sqrt(2π)*f(VectorValue(x, y)), aspect_ratio=:equal, cmap=:jet)
+
+heatmap(-1.5:0.01:1.5, -1.5:0.01:1.5, (x, y) -> sqrt(2π)*ray_int((z=x, x=y), rhs_pos, rhs_angle), aspect_ratio=:equal, cmap=:jet)
 
 
