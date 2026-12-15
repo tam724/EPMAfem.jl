@@ -88,10 +88,24 @@ function collect_dirichlet_tags(bcs, deg)
     return collect(keys(tag_mask)), collect(values(tag_mask))
 end
 
+function separate_dirichlet_tags(tags, masks)
+    tags0 = empty(tags)
+    tags1 = empty(tags)
+    for (tag, mask) in zip(tags, masks)
+        if mask[1]
+            push!(tags0, tag)
+        end
+        if mask[2]
+            push!(tags1, tag)
+        end
+    end
+    return tags0, tags1
+end
+
 function get_spaces(model, hierarchy_variant, bcs, deg, order=0)
     @assert [bc.bc for bc in bcs] == [:left, :right, :bottom, :top] # check that all bcs are set
     if deg == 0
-        if hierarchy_variant == :L2_H1 || hierarchy_variant == :L2_Hdiv_H1_H1
+        if hierarchy_variant == :L2_H1 || hierarchy_variant == :L2_Hdiv_H1_H1 || hierarchy_variant == :L2_Hdiv_Q
             V = TestFESpace(model, ReferenceFE(lagrangian, Float64, order), conformity=:L2)
             U = TrialFESpace(V)
             return (U=U, V=V)
@@ -100,10 +114,19 @@ function get_spaces(model, hierarchy_variant, bcs, deg, order=0)
             U = TrialFESpace(V)
             return (U=U, V=V)
         end
-    elseif deg == 1 && hierarchy_variant == :L2_Hdiv_H1_H1
+    elseif (deg == 1 && hierarchy_variant == :L2_Hdiv_H1_H1) || (isodd(deg) && hierarchy_variant == :L2_Hdiv_Q)
         dirichlet_tags, dirichlet_masks = collect_dirichlet_tags(bcs, deg)
+        # V = TestFESpace(model, ReferenceFE(bdm, Float64, order+1), conformity=:Hdiv, dirichlet_tags=dirichlet_tags)
         V = TestFESpace(model, ReferenceFE(raviart_thomas, Float64, order), conformity=:Hdiv, dirichlet_tags=dirichlet_tags)
         U = TrialFESpace(V, [VectorValue(0.0, 0.0) for d in dirichlet_tags])
+        return (U=U, V=V)
+    elseif iseven(deg) && hierarchy_variant == :L2_Hdiv_Q
+        dirichlet_tags, dirichlet_masks = collect_dirichlet_tags(bcs, deg)
+        tags1, tags2 = separate_dirichlet_tags(dirichlet_tags, dirichlet_masks)
+        V0 = TestFESpace(model, ReferenceFE(lagrangian, Float64, order), conformity=:L2, dirichlet_tags=tags1)
+        V1 = TestFESpace(model, ReferenceFE(lagrangian, Float64, order+1), conformity=:H1, dirichlet_tags=tags2)
+        V = MultiFieldFESpace([V0, V1])
+        U = MultiFieldFESpace([TrialFESpace(V0, 0.0), TrialFESpace(V1, 0.0)])
         return (U=U, V=V)
     elseif hierarchy_variant == :L2_Hdiv_H1_H1
         dirichlet_tags, dirichlet_masks = collect_dirichlet_tags(bcs, deg)
@@ -201,14 +224,19 @@ end
 
 # TRANSPORT OPERATOR
 val0(f) = dot(VectorValue(1.0, 0.0), f)
+val0(f::Gridap.MultiField.MultiFieldCellField) = f[1]
 val1(f) = dot(VectorValue(0.0, 1.0), f)
+val1(f::Gridap.MultiField.MultiFieldCellField) = f[2]
 
 val_z(u) = dot(VectorValue(1.0, 0.0), u)
 val_x(u) = dot(VectorValue(0.0, 1.0), u)
 
 ∂z(f) = dot(VectorValue(1.0, 0.0), ∇(f))
+∂z0(f) = dot(VectorValue(1.0, 0.0), dot(∇(f), VectorValue(1.0, 0.0)))
 ∂x(f) = dot(VectorValue(0.0, 1.0), ∇(f))
+∂x1(f) = dot(VectorValue(0.0, 1.0), dot(∇(f), VectorValue(0.0, 1.0)))
 
+# (assembles the lower left diagonal blocks of the transport operator, the other matrices are mirrored)
 struct TransportOperator{IntByParts,N_test,N_trial,VolMeasure} <: Function
     dx::VolMeasure
     coeffs::@NamedTuple{z::SMatrix{N_test,N_trial,Float64}, x::SMatrix{N_test,N_trial,Float64}}
@@ -223,8 +251,7 @@ end
 
 function (t::TransportOperator{:IntByParts,2,2})(u, v)
     return ∫(-val0(u)*t.coeffs.z[0+1, 0+1]*∂z(val0(v)) - val0(u)*t.coeffs.z[1+1, 0+1]*∂z(val1(v)) - val1(u)*t.coeffs.z[0+1, 1+1]*∂z(val0(v)) - val1(u)*t.coeffs.z[1+1, 1+1]*∂z(val1(v))
-             -
-             val0(u)*t.coeffs.x[0+1, 0+1]*∂x(val0(v)) - val0(u)*t.coeffs.x[1+1, 0+1]*∂x(val1(v)) - val1(u)*t.coeffs.x[0+1, 1+1]*∂x(val0(v)) - val1(u)*t.coeffs.x[1+1, 1+1]*∂x(val1(v)))t.dx
+             -val0(u)*t.coeffs.x[0+1, 0+1]*∂x(val0(v)) - val0(u)*t.coeffs.x[1+1, 0+1]*∂x(val1(v)) - val1(u)*t.coeffs.x[0+1, 1+1]*∂x(val0(v)) - val1(u)*t.coeffs.x[1+1, 1+1]*∂x(val1(v)))t.dx
 end
 function (t::TransportOperator{:NoIntByParts,2,2})(u, v)
     return ∫(∂z(val0(u))*t.coeffs.z[0+1, 0+1]*val0(v) + ∂z(val0(u))*t.coeffs.z[1+1, 0+1]*val1(v) + ∂z(val1(u))*t.coeffs.z[0+1, 1+1]*val0(v) + ∂z(val1(u))*t.coeffs.z[1+1, 1+1]*val1(v)
@@ -239,6 +266,30 @@ function (t::TransportOperator{:NoIntByParts,2,1})(u, v)
     @assert (t.coeffs.z[1+1, 0+1] == 0) && (t.coeffs.x[0+1, 0+1] == 0) && (t.coeffs.z[0+1, 0+1] == t.coeffs.x[1+1, 0+1])
     coeff = t.coeffs.z[0+1, 0+1]
     return ∫(∂z(u)*coeff*val0(v) + ∂x(u)*coeff*val1(v))t.dx
+end
+
+# L2_Hdiv_Q
+# this means that the trial function is even[-I] (the test function therefore odd[-I])
+function (t::TransportOperator{(:L2_Hdiv_Q, true), 2, 1})(u, v)
+    @assert (t.coeffs.z[1+1, 0+1] == 0) && (t.coeffs.x[0+1, 0+1] == 0) && (t.coeffs.z[0+1, 0+1] == t.coeffs.x[1+1, 0+1])
+    coeff = t.coeffs.z[0+1, 0+1]
+    return ∫(-u*coeff*(divergence(v)))t.dx
+end
+# this means that the trial function is odd[-I] and an RT field (the test function therefore even[-I] and a multifield)
+function (t::TransportOperator{(:L2_Hdiv_Q, false), 2, 2})(u, v)
+    @assert iszero(t.coeffs.z[1+1, 0+1]) && iszero(t.coeffs.z[0+1, 1+1])
+    @assert iszero(t.coeffs.x[0+1, 0+1]) && iszero(t.coeffs.x[1+1, 1+1])
+    u = u[1]
+    return ∫(∂z0(u)*t.coeffs.z[0+1, 0+1]*val0(v) - val1(u)*t.coeffs.z[1+1, 1+1]*∂z(val1(v))
+             -val0(u)*t.coeffs.x[1+1, 0+1]*∂x(val1(v)) + ∂x1(u)*t.coeffs.x[0+1, 1+1]*val0(v))t.dx
+end
+# this means that the trial function is even[-I] and an multifield (the test function therefore odd[-I] and an rt field)
+function (t::TransportOperator{(:L2_Hdiv_Q, true), 2, 2})(u, v)
+    @assert iszero(t.coeffs.z[1+1, 0+1]) && iszero(t.coeffs.z[0+1, 1+1])
+    @assert iszero(t.coeffs.x[0+1, 0+1]) && iszero(t.coeffs.x[1+1, 1+1])
+    v = v[1]
+    return ∫(-val0(u)*t.coeffs.z[0+1, 0+1]*∂z0(v) + ∂z(val1(u))*t.coeffs.z[1+1, 1+1]*val1(v)
+             -val0(u)*t.coeffs.x[1+1, 0+1]*∂x1(v) + ∂x(val1(u))*t.coeffs.x[0+1, 1+1]*val0(v))t.dx
 end
 
 function get_transport_coeffs(deg_test, deg_trial)
@@ -293,12 +344,21 @@ function assemble_transport_matrix_part(hierarchy_variant, deg, spaces, (Ω, dx,
     elseif (hierarchy_variant == :L2_H1 && isodd(deg)) || (hierarchy_variant == :H1_L2 && iseven(deg))
         B_part = assemble_matrix(TransportOperator{:NoIntByParts}(dx, coeffs), U, V)
         return dropzeros!(B_part)
+    elseif hierarchy_variant == :L2_Hdiv_Q
+        if iseven(deg) && deg == 0 # U is L2 and V is RT
+            B_part = assemble_matrix(TransportOperator{(:L2_Hdiv_Q, iseven(deg))}(dx, coeffs), U, V)
+        elseif isodd(deg) # U is RT and V is Multi
+            B_part = assemble_matrix(TransportOperator{(:L2_Hdiv_Q, false)}(dx, coeffs), MultiFieldFESpace([U]), V)
+        elseif iseven(deg) # U is Multi and V is RT
+            B_part = assemble_matrix(TransportOperator{(:L2_Hdiv_Q, true)}(dx, coeffs), U, MultiFieldFESpace([V]))
+        end
+        return dropzeros!(B_part)
     end
     error("ohh no")
 end
 
 function assemble_transport_matrix(hierarchy_variant, spaces, gridap_args)
-    # this assembles the transport matrix where trial function is of degrees i, therefore the test function is of degrees i+1
+    # this assembles the transport matrix where trial function is of degrees i, therefore the test function is of degrees i+1 (the lower left blocks of the transport operator)
     N  = PN(spaces)
     Bs = [assemble_transport_matrix_part(hierarchy_variant, i, spaces, gridap_args) for i in 0:N-1]
     blocks = [
@@ -334,12 +394,17 @@ end
 function (t::DissipativeBoundaryOperator{2,1})(u, v)
     return ∫(abs(val_z(t.n))*u*(dot(VectorValue(t.coeffs.z), v)) + abs(val_x(t.n))*u*(dot(VectorValue(t.coeffs.x), v)))t.dΓ
 end
+bil(C, u, v) = val0(v)*(C[1,1]*val0(u) + C[1,2]*val1(u)) +
+               val1(v)*(C[2,1]*val0(u) + C[2,2]*val1(u))
 function (t::DissipativeBoundaryOperator{2,2})(u, v)
-    return ∫(abs(val_z(t.n))*dot(v, dot(TensorValue(t.coeffs.z), u)) + abs(val_x(t.n))*dot(v, dot(TensorValue(t.coeffs.x), u)))t.dΓ
+    return ∫(abs(val_z(t.n))*bil(t.coeffs.z, u, v) + abs(val_x(t.n))*bil(t.coeffs.x, u, v))t.dΓ
 end
+# function (t::DissipativeBoundaryOperator{2,2})(u, v)
+#     return ∫(abs(val_z(t.n))*dot(v, dot(TensorValue(t.coeffs.z), u)) + abs(val_x(t.n))*dot(v, dot(TensorValue(t.coeffs.x), u)))t.dΓ
+# end
 
 function get_dissipative_coeff(hierarchy_variant, ch0, ch1, dim)
-    if hierarchy_variant == :L2_Hdiv_H1_H1
+    if hierarchy_variant == :L2_Hdiv_H1_H1 || hierarchy_variant == :L2_Hdiv_Q
         return (is_odd_in(ch0, dim) && is_odd_in(ch1, dim)) ? get_cached_boundary_coefficient(ch0, ch1, dim) : 0.0
     elseif hierarchy_variant == :L2_H1
         return (is_odd(ch0) && is_odd(ch1)) ? get_cached_boundary_coefficient(ch0, ch1, dim) : 0.0
@@ -490,11 +555,21 @@ function interpolable_deg(spaces, deg, u)
     return interpolable(FEFunction(U, u_))
 end
 
+function interpolable_deg(spaces, (deg, ord)::Tuple{Int, Int}, u)
+    range = n_variables_range(spaces, deg)
+    u_ = @view(u[range])
+    U, _ = spaces[deg]
+    return interpolable(FEFunction(U, u_)[ord])
+end
+
+
 function assemble_boundary_matrix(hierarchy_variant, bcs, spaces, gridap_args)
-    if hierarchy_variant != :L2_Hdiv_H1_H1
+    if hierarchy_variant != :L2_Hdiv_H1_H1 && hierarchy_variant != :L2_Hdiv_Q
         any(!(bc isa Inflow) for bc in bcs) && error("only inflow!")
         return assemble_dissipative_boundary_matrix(hierarchy_variant, spaces, bcs, gridap_args)
-    else
+    elseif hierarchy_variant == :L2_Hdiv_Q
+        return assemble_dissipative_boundary_matrix(hierarchy_variant, spaces, bcs, gridap_args)
+    elseif hierarchy_variant == :L2_Hdiv_H1_H1
         S = assemble_skew_symmetric_boundary_matrix(hierarchy_variant, spaces, gridap_args)
         D = assemble_dissipative_boundary_matrix(hierarchy_variant, spaces, bcs, gridap_args)
         return D + S
