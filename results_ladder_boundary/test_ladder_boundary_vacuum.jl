@@ -10,16 +10,19 @@ include(joinpath(@__DIR__, "../scripts/grid_gen.jl"))
 
 # model = CartesianDiscreteModel((-1.5, 1.5, -1.5, 1.5), (80, 80); isperiodic=(true, true))
 
+n_cells = [16, 32, 64, 128, 256]
+
 results = Dict()
 bcs = [Inflow(:left, x -> 0.0), Inflow(:right, x -> 0.0), Inflow(:bottom, x -> 0.0), Inflow(:top, x -> 0.0)]
 rhs_angle = π/4
 rhs_pos = (z=-1/sqrt(2), x=3/2 - 1/sqrt(2))
-for hierarchy_variant in [:H1_L2, :L2_H1, :L2_Hdiv_H1_H1]
-    for N in [71] #, 11, 21, 31, 41, 51]
+for hierarchy_variant in [:H1_L2, :L2_H1, :L2_Hdiv_H1_H1, :L2_Hdiv_Q]
+    for N in [11, 31, 51, 71]
         for msh_id in [0, 1, 2, 3, 4]
             for N_t in [299, 499]
                 @show (hierarchy_variant, N, msh_id, N_t)
-                model = DiscreteModelFromFile(joinpath(@__DIR__, "msh_$(msh_id).msh"))
+                # model = DiscreteModelFromFile(joinpath(@__DIR__, "msh_$(msh_id).msh"))
+                model = CartesianDiscreteModel((-1.5, 1.5, -1.5, 1.5), (n_cells[msh_id + 1], n_cells[msh_id + 1]))
                 spaces, gridap_args = gridap_setup(model, hierarchy_variant, bcs, N, 0)
 
                 M = assemble_mass_matrix(spaces, gridap_args)
@@ -66,13 +69,16 @@ for hierarchy_variant in [:H1_L2, :L2_H1, :L2_Hdiv_H1_H1]
                     set_phase!(solver, Pardiso.SOLVE_ITERATIVE_REFINE)
                     fix_iparm!(solver, :N)
                     Pardiso.pardiso(solver, u, A, rhs)
+                    if norm(A*u-rhs)/norm(rhs) > 1e-10
+                        @error "error too large"
+                    end
                 end
                     
                 set_phase!(solver, Pardiso.RELEASE_ALL)
                 Pardiso.pardiso(solver)
 
                 results[(hierarchy_variant, N, msh_id, N_t)] = copy(u)
-                serialize(joinpath(@__DIR__, "results_ch71.jls"), results)
+                serialize(joinpath(@__DIR__, "results_cartesian.jls"), results)
             end
         end
     end
